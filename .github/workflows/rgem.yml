@@ -1,0 +1,82 @@
+name: RGEM
+
+on:
+  schedule:
+    # Times are UTC. A run finishes posting about 3h08m after its start time, so
+    # look at :12, :32 and :52 after that, then twice more in case it is late.
+    # A check with nothing new to do stops after a few seconds.
+    - cron: "12,32,52 3,9,15,21 * * *"
+    - cron: "12,42 4,10,16,22 * * *"
+
+  # The "Run workflow" button
+  workflow_dispatch:
+    inputs:
+      force:
+        description: Build even if this run is already published
+        type: boolean
+        default: false
+      publish:
+        description: Publish the files (untick for a test)
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: rgem
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      needed: ${{ steps.check.outputs.needed }}
+      cycle: ${{ steps.check.outputs.cycle }}
+      publish: ${{ steps.token.outputs.publish }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.11"
+      - id: token
+        env:
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
+          WANT: ${{ github.event_name == 'schedule' || inputs.publish }}
+        run: |
+          if [ "$WANT" = "true" ] && [ -z "$HF_TOKEN" ]; then
+            echo "::error::The HF_TOKEN secret is missing, so nothing can be published"
+            exit 1
+          fi
+          echo "publish=$WANT" >> "$GITHUB_OUTPUT"
+      - id: check
+        env:
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
+          FORCE: ${{ inputs.force && '--force' || '' }}
+        run: python check.py rgem $FORCE
+
+  build:
+    needs: check
+    if: needs.check.outputs.needed == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.11"
+          cache: pip
+      - run: pip install -r requirements.txt
+      - name: Build and publish
+        env:
+          HF_TOKEN: ${{ needs.check.outputs.publish == 'true' && secrets.HF_TOKEN || '' }}
+          PUBLISH: ${{ needs.check.outputs.publish == 'true' && '--publish' || '' }}
+          CYCLE: ${{ needs.check.outputs.cycle }}
+        run: python -u update.py rgem "$CYCLE" $PUBLISH
+      - name: Keep the files from a test
+        if: needs.check.outputs.publish != 'true'
+        uses: actions/upload-artifact@v7
+        with:
+          name: rgem-${{ needs.check.outputs.cycle }}
+          path: out/rgem
+          retention-days: 3
