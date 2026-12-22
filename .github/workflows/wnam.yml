@@ -1,0 +1,37 @@
+name: WNAM
+
+on:
+  schedule:
+    # Times are UTC. A run finishes posting about 4h15m after its start time, so
+    # look a few times after that, then again later in case it is late. A check
+    # with nothing new to do stops after a few seconds.
+    - cron: "19,39,59 4,10,16,22 * * *"
+    - cron: "19,49 5,11,17,23 * * *"
+
+  # The "Run workflow" button
+  workflow_dispatch:
+    inputs:
+      force:
+        description: Build even if this run is already published
+        type: boolean
+        default: false
+      publish:
+        description: Publish the files (untick for a test)
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: wnam
+
+jobs:
+  wnam:
+    uses: ./.github/workflows/build.yml
+    with:
+      model: wnam
+      force: ${{ inputs.force || false }}
+      publish: ${{ github.event_name == 'schedule' || inputs.publish }}
+    secrets:
+      HF_TOKEN: ${{ secrets.HF_TOKEN_WNAM }}

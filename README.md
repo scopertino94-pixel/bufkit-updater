@@ -7,8 +7,10 @@ PC has to be on.
 | Model | Runs | Forecast | Files |
 |---|---|---|---|
 | RGEM (Canadian 10 km) | 00/06/12/18Z | 0-84 h, every 3 h | [rgem-bufkit](https://huggingface.co/datasets/scopertino/rgem-bufkit) |
+| WNAM (WOOF-NAM 12 km) | 00/06/12/18Z | 0-84 h, hourly | [wnam-bufkit](https://huggingface.co/datasets/scopertino/wnam-bufkit) |
 
-RGEM finishes posting about 3h10m after the run time. Files follow shortly after.
+RGEM finishes posting about 3h10m after the run time, WNAM about 4h15m. Files follow
+shortly after.
 
 ## Changing things
 
@@ -16,13 +18,13 @@ RGEM finishes posting about 3h10m after the run time. Files follow shortly after
 |---|---|
 | Which runs, how far out, which stations, pause it, public/private files | `settings.toml` |
 | Add a station (`stid`, `lat`, `lon`, WMO number) | `stations.json` |
-| What time it checks for new data | `cron` lines in `.github/workflows/rgem.yml` |
+| What time it checks for new data | `cron` lines in `.github/workflows/rgem.yml` or `wnam.yml` |
 
 Open the file on GitHub, click the pencil, edit, commit. The next run uses it.
 
 ## Running it by hand
 
-Actions tab > RGEM > Run workflow. Tick **force** to rebuild a run that is already
+Actions tab > RGEM or WNAM > Run workflow. Tick **force** to rebuild a run that is already
 up. Untick **publish** for a test; the files are attached to the run page instead.
 
 On a PC:
@@ -31,12 +33,13 @@ On a PC:
     python check.py rgem
     python update.py rgem 2026122212
 
-Files land in `out/rgem`. Add `--publish` to upload them.
+Files land in `out/rgem`. Same for `wnam`. Add `--publish` to upload them.
 
 ## Setup
 
-Needs one repository secret, `HF_TOKEN`: a Hugging Face token with write access to
-the dataset. Settings > Secrets and variables > Actions.
+Each model needs a repository secret holding a Hugging Face token with write access
+to its dataset: `HF_TOKEN` for RGEM, `HF_TOKEN_WNAM` for WNAM. Settings > Secrets and
+variables > Actions. A model without its secret is skipped.
 
 ## If it breaks
 
@@ -54,8 +57,10 @@ BUFKIT crashes or refuses the file if any of these are broken:
 - `STIM` counts up 0, 1, 2...
 - first level is the surface, same number of levels at every hour
 - dewpoint <= wet bulb <= temperature at every level
+- winds are true-north relative (RGEM and WNAM ship grid-relative winds)
 - cloud, omega and `WSYM` columns are never left missing
 - `LCLT` in Kelvin; `LFCT` and `EQLV` both present or both missing
 - the model can't be named `RDPS` (reserved in BUFKIT)
 
-Data: Environment and Climate Change Canada, MSC Datamart.
+Data: Environment and Climate Change Canada, MSC Datamart; WOOF-NAM by Recast Systems
+(CC BY 4.0).

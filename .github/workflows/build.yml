@@ -1,0 +1,73 @@
+# The steps every model uses. The schedules are in rgem.yml and wnam.yml.
+name: build
+
+on:
+  workflow_call:
+    inputs:
+      model: {type: string, required: true}
+      force: {type: boolean, required: true}
+      publish: {type: boolean, required: true}
+    secrets:
+      HF_TOKEN: {required: false}
+
+permissions:
+  contents: read
+
+env:
+  MODEL: ${{ inputs.model }}
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      needed: ${{ steps.check.outputs.needed }}
+      cycle: ${{ steps.check.outputs.cycle }}
+      publish: ${{ steps.token.outputs.publish }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.11"
+      - id: token
+        env:
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
+          WANT: ${{ inputs.publish }}
+        run: |
+          if [ "$WANT" = "true" ] && [ -z "$HF_TOKEN" ]; then
+            echo "::warning::No Hugging Face token secret for this model yet, so there is nowhere to publish. Skipping."
+            exit 0
+          fi
+          echo "publish=$WANT" >> "$GITHUB_OUTPUT"
+      - id: check
+        if: steps.token.outputs.publish
+        env:
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
+          FORCE: ${{ inputs.force && '--force' || '' }}
+        run: python check.py "$MODEL" $FORCE
+
+  build:
+    needs: check
+    if: needs.check.outputs.needed == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.11"
+          cache: pip
+      - run: pip install -r requirements.txt
+      - name: Build and publish
+        env:
+          HF_TOKEN: ${{ needs.check.outputs.publish == 'true' && secrets.HF_TOKEN || '' }}
+          PUBLISH: ${{ needs.check.outputs.publish == 'true' && '--publish' || '' }}
+          CYCLE: ${{ needs.check.outputs.cycle }}
+        run: python -u update.py "$MODEL" "$CYCLE" $PUBLISH
+      - name: Keep the files from a test
+        if: needs.check.outputs.publish != 'true'
+        uses: actions/upload-artifact@v7
+        with:
+          name: ${{ inputs.model }}-${{ needs.check.outputs.cycle }}
+          path: out/${{ inputs.model }}
+          retention-days: 3

@@ -5,17 +5,18 @@ installing anything.
 """
 from __future__ import annotations
 
-import http.client
 import os
 import re
-import threading
 from datetime import datetime, timedelta, timezone
+
+from models.net import get
 
 MAIN = "dd.weather.gc.ca"
 BACKUP = "hpfx.collab.science.gc.ca"      # same files, separate server
 DDROOT = f"https://{MAIN}"
 GRID = "RLatLon0.09"
 LAST_HOUR = 84
+STEP = 3                                  # hours between forecast times
 
 # isobaric levels (hPa) to pull. RDPS publishes 33 levels (1..1015); we take the
 # 28 from 50 hPa down, which matches HRDPS and fills the jet/tropopause gaps that
@@ -70,7 +71,7 @@ def _listing(url):
     last = None
     for host in (MAIN, BACKUP) * 3:
         try:
-            status, body = _get(host, path)
+            status, body = get(host, path)
         except Exception as e:
             last = f"{host}: {type(e).__name__}: {e}"
             continue
@@ -114,25 +115,6 @@ def _grib_ok(path):
         return False
 
 
-_local = threading.local()
-
-
-def _get(host, path):
-    """One GET over this thread's open connection. The servers throttle new
-    connections, so opening one per file is about 10x slower."""
-    conns = _local.__dict__.setdefault("conns", {})
-    try:
-        c = conns.get(host)
-        if c is None:
-            c = conns[host] = http.client.HTTPSConnection(host, timeout=20)
-        c.request("GET", path)
-        r = c.getresponse()
-        return r.status, r.read()
-    except Exception:
-        conns.pop(host).close()
-        raise
-
-
 def fetch(args):
     """Download one grid, unless a good copy is already there. args = (url, dest).
     Only complete files are kept. Returns (dest, error or None)."""
@@ -145,7 +127,7 @@ def fetch(args):
     last = None
     for host in (MAIN, BACKUP, MAIN, BACKUP):
         try:
-            status, body = _get(host, path)
+            status, body = get(host, path)
         except Exception as e:                    # timeout, reset, cut short
             last = f"{type(e).__name__}: {e}"
             continue

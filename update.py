@@ -86,7 +86,8 @@ def main():
     stations = load_stations(cfg)
     if a.limit:
         stations = dict(list(stations.items())[:a.limit])
-    hours = list(range(0, (a.last_hour or cfg["last_hour"]) + 1, 3))
+    step = importlib.import_module(f"models.{a.model}_source").STEP
+    hours = list(range(0, (a.last_hour or cfg["last_hour"]) + 1, step))
     outdir = os.path.join(ROOT, "out", a.model)
     os.makedirs(outdir, exist_ok=True)
     for f in os.listdir(outdir):

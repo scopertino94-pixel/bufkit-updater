@@ -13,44 +13,15 @@ from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
 
 warnings.filterwarnings("ignore")
 
-import eccodes as ec
 import numpy as np
 import pandas as pd
-import xarray as xr
 
 from bufkit.parser import BufkitFile
 from bufkit.writer import write_buf
+from models.grid import locate, read_grid, to_true_north
 from models.rgem_source import (ISBL_VARS, LEVELS, SURFACE_FIELDS, fetch,
                                 fields_for, fname, url_for)
 from models.sounding import SFC_PARAMS, SNPARM, STNPRM, build_sounding
-
-
-def _read_grid(path):
-    """The one field in a file, as (ny, nx). Straight eccodes: going through xarray
-    for thousands of small files is several times slower."""
-    with open(path, "rb") as fh:
-        g = ec.codes_grib_new_from_file(fh)
-    try:
-        ec.codes_set(g, "missingValue", 1e20)
-        arr = ec.codes_get_values(g).astype(np.float32)
-        arr[arr > 1e19] = np.nan
-        return arr.reshape(ec.codes_get(g, "Nj"), ec.codes_get(g, "Ni"))
-    finally:
-        ec.codes_release(g)
-
-
-def station_indices(ref_path, lats, lons):
-    """Nearest grid point (iy, ix) for each station."""
-    ds = xr.open_dataset(ref_path, engine="cfgrib", backend_kwargs={"indexpath": ""})
-    glat, glon = ds.latitude.values, ds.longitude.values
-    ds.close()
-    iys, ixs = [], []
-    for lat0, lon0 in zip(lats, lons):
-        d2 = (glat - lat0) ** 2 + (((glon - lon0 % 360 + 180) % 360) - 180) ** 2
-        iy, ix = np.unravel_index(np.argmin(d2), glat.shape)
-        iys.append(int(iy))
-        ixs.append(int(ix))
-    return np.array(iys), np.array(ixs)
 
 
 # eccodes is not thread-safe, so grids are read in separate processes, started fresh
@@ -66,7 +37,7 @@ def _init(iys, ixs):
 
 def _read_points(job):
     key, path = job
-    return key, _read_grid(path)[_IYS, _IXS].astype(float)
+    return key, read_grid(path)[_IYS, _IXS].astype(float)
 
 
 def download(date_ymd, hh, hours, cache):
@@ -106,8 +77,8 @@ def build(date_ymd, hh, stations, hours, outdir, cache, workers):
     lats = [stations[s]["lat"] for s in sids]
     lons = [stations[s]["lon"] for s in sids]
     cycle_dt = pd.Timestamp(f"{date_ymd} {hh:02d}:00")
-    iys, ixs = station_indices(path("AirTemp", "IsbL-0500", 0), lats, lons)
-    selv_all = _read_grid(path("GeopotentialHeight", "Sfc", 0))[iys, ixs].astype(float)
+    iys, ixs, angle = locate(path("AirTemp", "IsbL-0500", 0), lats, lons)
+    selv_all = read_grid(path("GeopotentialHeight", "Sfc", 0))[iys, ixs].astype(float)
 
     # read every grid once; fields that are never published stay missing
     t0 = time.time()
@@ -117,6 +88,9 @@ def build(date_ymd, hh, stations, hours, outdir, cache, workers):
                              initargs=(iys, ixs)) as ex:
         for key, vals in ex.map(_read_points, jobs, chunksize=8):
             data[key] = vals
+    for f, v, l in [k for k in data if k[1] == "WindU"]:
+        data[f, "WindU", l], data[f, "WindV", l] = to_true_north(
+            data[f, "WindU", l], data[f, "WindV", l], angle)
     print(f"read {len(jobs)} grids in {time.time()-t0:.0f}s", flush=True)
 
     os.makedirs(outdir, exist_ok=True)

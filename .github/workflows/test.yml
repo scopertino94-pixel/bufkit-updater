@@ -1,0 +1,7 @@
+name: branch test
+on: {push: {branches: [wnam]}}
+jobs:
+  t:
+    strategy: {matrix: {model: [rgem, wnam]}, fail-fast: false}
+    uses: ./.github/workflows/build.yml
+    with: {model: "${{ matrix.model }}", force: true, publish: false}

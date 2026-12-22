@@ -21,3 +21,12 @@ dataset = "scopertino/rgem-bufkit"
 #   "public"  = anyone with the link
 #   "private" = only people with an access token (the download script needs one too)
 access = "public"
+
+
+[wnam]
+enabled = true
+runs = [0, 6, 12, 18]
+last_hour = 84
+stations = "all"
+dataset = "scopertino/wnam-bufkit"
+access = "public"
