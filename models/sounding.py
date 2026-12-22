@@ -78,8 +78,9 @@ def build_sounding(pts, fff, cycle_dt, stid, stnm, lat0, lon0, sfc, keep_levels)
     # whole column so every level is interpolated, never extrapolated; BUFKIT still
     # gets a fully-populated OMEG column (its no-crash requirement).
     finite = np.isfinite(W_a)
-    xp = np.concatenate([P_a[finite], [P_a[-1]]])   # known omega levels + a 0 top anchor
-    fp = np.concatenate([W_a[finite], [0.0]])
+    xp, fp = P_a[finite], W_a[finite]
+    if not finite[-1]:                  # nothing published at the top: assume 0
+        xp, fp = np.append(xp, P_a[-1]), np.append(fp, 0.0)
     if len(xp) >= 2:
         order = np.argsort(xp)
         omeg = np.interp(P_a, xp[order], fp[order])
