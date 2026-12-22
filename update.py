@@ -8,6 +8,7 @@ import argparse
 import importlib
 import json
 import os
+import shutil
 import sys
 from datetime import datetime, timezone
 
@@ -70,11 +71,29 @@ def publish(model, cfg, outdir, stations, cycle):
     print(f"published {cycle}Z to {repo}", flush=True)
 
 
+def copy_to(folder, outdir):
+    """Put the .buf files in a BUFKIT Data folder, each swapped in whole so BUFKIT
+    never reads a half-copied file."""
+    failed = []
+    names = [f for f in os.listdir(outdir) if f.endswith(".buf")]
+    for name in names:
+        dst = os.path.join(folder, name)
+        try:
+            shutil.copyfile(os.path.join(outdir, name), dst + ".tmp")
+            os.replace(dst + ".tmp", dst)
+        except OSError as e:                      # open in BUFKIT, most likely
+            failed.append(f"{name} ({e.strerror})")
+    print(f"copied {len(names) - len(failed)}/{len(names)} files to {folder}", flush=True)
+    if failed:
+        print("  not copied:", ", ".join(failed), flush=True)
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("model")
     ap.add_argument("cycle", help="YYYYMMDDHH")
     ap.add_argument("--publish", action="store_true")
+    ap.add_argument("--copy-to", help="also copy the files into this BUFKIT Data folder")
     ap.add_argument("--limit", type=int, help="first N stations only (testing)")
     ap.add_argument("--last-hour", type=int, help="override settings.toml (testing)")
     ap.add_argument("--workers", type=int, default=os.cpu_count())
@@ -117,6 +136,8 @@ def main():
                    "failed": bad, "last_hour": hours[-1],
                    "built_utc": datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M")},
                   fh, indent=2)
+    if a.copy_to:
+        copy_to(a.copy_to, outdir)
     if a.publish:
         publish(a.model, cfg, outdir, stations, a.cycle)
 

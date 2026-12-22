@@ -30,10 +30,11 @@ up. Untick **publish** for a test; the files are attached to the run page instea
 On a PC:
 
     pip install -r requirements.txt
-    python check.py rgem
-    python update.py rgem 2026122212
+    python by_hand.py rgem --bufkit "C:\Program Files (x86)\BUFKIT\Data"
 
-Files land in `out/rgem`. Same for `wnam`. Add `--publish` to upload them.
+Builds the newest run if it isn't online yet, copies it into BUFKIT and publishes it.
+Same for `wnam`. Leave off `--bufkit` to skip the copy, add `--no-publish` to keep it
+on the PC. Files also land in `out/rgem`.
 
 ## Setup
 
