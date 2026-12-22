@@ -45,11 +45,12 @@ jobs:
           WANT: ${{ github.event_name == 'schedule' || inputs.publish }}
         run: |
           if [ "$WANT" = "true" ] && [ -z "$HF_TOKEN" ]; then
-            echo "::error::The HF_TOKEN secret is missing, so nothing can be published"
-            exit 1
+            echo "::warning::No HF_TOKEN secret yet, so there is nowhere to publish. Skipping."
+            exit 0
           fi
           echo "publish=$WANT" >> "$GITHUB_OUTPUT"
       - id: check
+        if: steps.token.outputs.publish
         env:
           HF_TOKEN: ${{ secrets.HF_TOKEN }}
           FORCE: ${{ inputs.force && '--force' || '' }}
