@@ -5,6 +5,7 @@ stations costs almost nothing.
 """
 from __future__ import annotations
 
+import multiprocessing
 import os
 import time
 import warnings
@@ -52,7 +53,9 @@ def station_indices(ref_path, lats, lons):
     return np.array(iys), np.array(ixs)
 
 
-# eccodes is not thread-safe, so grids are read in separate processes
+# eccodes is not thread-safe, so grids are read in separate processes, started fresh
+# (copying a process that has used threads can lock up on Linux)
+_SPAWN = multiprocessing.get_context("spawn")
 _IYS = _IXS = None
 
 
@@ -107,7 +110,7 @@ def build(date_ymd, hh, stations, hours, outdir, cache, workers):
     t0 = time.time()
     data = {}
     jobs = [((f, v, l), path(v, l, f)) for f in hours for v, l in fields_for(f)]
-    with ProcessPoolExecutor(max_workers=workers, initializer=_init,
+    with ProcessPoolExecutor(max_workers=workers, mp_context=_SPAWN, initializer=_init,
                              initargs=(iys, ixs)) as ex:
         for key, vals in ex.map(_read_points, jobs, chunksize=8):
             data[key] = vals
@@ -117,7 +120,7 @@ def build(date_ymd, hh, stations, hours, outdir, cache, workers):
     t0 = time.time()
     written = []
     jobs = [(i, sid, stations[sid], float(selv_all[i])) for i, sid in enumerate(sids)]
-    with ProcessPoolExecutor(max_workers=workers, initializer=_init_write,
+    with ProcessPoolExecutor(max_workers=workers, mp_context=_SPAWN, initializer=_init_write,
                              initargs=(data, hours, cycle_dt, outdir)) as ex:
         for sid, err in ex.map(_write_job, jobs):
             if err:

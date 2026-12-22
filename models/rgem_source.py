@@ -5,17 +5,17 @@ installing anything.
 """
 from __future__ import annotations
 
+import http.client
 import os
 import re
-import socket
+import threading
 import urllib.error
 import urllib.request
 from datetime import datetime, timedelta, timezone
 
-# urlretrieve has no timeout of its own; a stalled connection would hang the run
-socket.setdefaulttimeout(60)
-
-DDROOT = "https://dd.weather.gc.ca"
+MAIN = "dd.weather.gc.ca"
+BACKUP = "hpfx.collab.science.gc.ca"      # same files, separate server
+DDROOT = f"https://{MAIN}"
 GRID = "RLatLon0.09"
 LAST_HOUR = 84
 
@@ -108,39 +108,45 @@ def _grib_ok(path):
         return False
 
 
+_local = threading.local()
+
+
+def _get(host, path):
+    """One GET over this thread's open connection. The servers throttle new
+    connections, so opening one per file is about 10x slower."""
+    conns = _local.__dict__.setdefault("conns", {})
+    try:
+        c = conns.get(host)
+        if c is None:
+            c = conns[host] = http.client.HTTPSConnection(host, timeout=20)
+        c.request("GET", path)
+        r = c.getresponse()
+        return r.status, r.read()
+    except Exception:
+        conns.pop(host).close()
+        raise
+
+
 def fetch(args):
-    """Download one file to cache (skip if a *valid* copy is present). args=(url, dest).
-    Downloads to a temp file and validates the GRIB trailer before renaming into place,
-    so an interrupted download can never be cached as a good grid. A pre-existing but
-    corrupt cache file is dropped and re-fetched (self-heals truncated downloads)."""
-    u, dest = args
+    """Download one grid, unless a good copy is already there. args = (url, dest).
+    Only complete files are kept. Returns (dest, error or None)."""
+    url, dest = args
     if os.path.exists(dest):
         if _grib_ok(dest):
             return dest, None
+        os.remove(dest)
+    path = url.removeprefix(DDROOT)
+    last = None
+    for host in (MAIN, BACKUP, MAIN, BACKUP):
         try:
-            os.remove(dest)  # truncated/garbage — re-download
-        except OSError:
-            pass
-    tmp = dest + ".part"
-    last = "fail"
-    for _ in range(3):  # retry timeouts and truncated downloads
-        try:
-            urllib.request.urlretrieve(u, tmp)
-            if _grib_ok(tmp):
-                os.replace(tmp, dest)  # atomic
-                return dest, None
-            last = "TruncatedDownload: GRIB trailer missing"
-        except urllib.error.HTTPError as e:  # 404 etc. - retrying won't help
-            _drop(tmp)
-            return dest, f"HTTPError: {e}"
-        except Exception as e:  # timeout, reset connection
+            status, body = _get(host, path)
+        except Exception as e:                    # timeout, reset, cut short
             last = f"{type(e).__name__}: {e}"
-        _drop(tmp)
+            continue
+        if status == 200 and body[:4] == b"GRIB" and body[-4:] == b"7777":
+            with open(dest + ".part", "wb") as fh:
+                fh.write(body)
+            os.replace(dest + ".part", dest)
+            return dest, None
+        last = f"HTTP {status}, {len(body)} bytes"
     return dest, last
-
-
-def _drop(path):
-    try:
-        os.remove(path)
-    except OSError:
-        pass
