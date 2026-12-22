@@ -73,6 +73,9 @@ def download(date_ymd, hh, hours, cache):
     """Fetch every grid. Raises if any are still missing after a second pass, so a
     half-finished run is never published."""
     os.makedirs(cache, exist_ok=True)
+    for f in os.listdir(cache):                   # drop earlier runs
+        if not f.startswith(f"{date_ymd}T{hh:02d}Z_MSC_RDPS"):
+            os.remove(os.path.join(cache, f))
     jobs = [(url_for(date_ymd, hh, v, l, f), os.path.join(cache, fname(date_ymd, hh, v, l, f)))
             for f in hours for v, l in fields_for(f)]
     t0 = time.time()

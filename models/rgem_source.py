@@ -9,8 +9,6 @@ import http.client
 import os
 import re
 import threading
-import urllib.error
-import urllib.request
 from datetime import datetime, timedelta, timezone
 
 MAIN = "dd.weather.gc.ca"
@@ -67,13 +65,21 @@ def fields_for(fff):
 
 
 def _listing(url):
-    try:
-        with urllib.request.urlopen(url, timeout=30) as r:
-            return r.read().decode("latin1")
-    except urllib.error.HTTPError as e:
-        if e.code == 404:
+    """Directory page, or "" if the directory isn't there."""
+    path = url.removeprefix(DDROOT)
+    last = None
+    for host in (MAIN, BACKUP) * 3:
+        try:
+            status, body = _get(host, path)
+        except Exception as e:
+            last = f"{host}: {type(e).__name__}: {e}"
+            continue
+        if status == 200:
+            return body.decode("latin1")
+        if status == 404:
             return ""
-        raise
+        last = f"{host}: HTTP {status}"
+    raise RuntimeError(f"can't reach the datamart ({last})")
 
 
 def latest_cycle(runs=(0, 6, 12, 18)):

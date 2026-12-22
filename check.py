@@ -14,6 +14,7 @@ import json
 import os
 import re
 import sys
+import time
 import tomllib
 import urllib.error
 import urllib.parse
@@ -53,13 +54,20 @@ def published_cycle(model, dataset, station):
     if os.environ.get("HF_TOKEN"):
         # unredirected: the token must not follow the redirect to the file server
         req.add_unredirected_header("Authorization", f"Bearer {os.environ['HF_TOKEN']}")
-    try:
-        with urllib.request.urlopen(req, timeout=30) as r:
-            head = r.read(2000).decode("latin1")
-    except urllib.error.HTTPError as e:
-        if e.code == 404:
-            return None
-        raise
+    for attempt in range(4):
+        try:
+            with urllib.request.urlopen(req, timeout=30) as r:
+                head = r.read(2000).decode("latin1")
+            break
+        except urllib.error.HTTPError as e:
+            if e.code == 404:
+                return None
+            if e.code in (401, 403) or attempt == 3:
+                raise
+        except OSError:
+            if attempt == 3:
+                raise
+        time.sleep(5)
     m = re.search(r"TIME = (\d{6})/(\d\d)", head)
     return f"20{m[1]}{m[2]}" if m else None
 
