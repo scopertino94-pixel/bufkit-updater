@@ -62,6 +62,7 @@ def publish(model, cfg, outdir, stations, cycle):
     wanted = {f"{model}_{s}.buf" for s in stations}
     old = [f for f in api.list_repo_files(repo, repo_type=kind)
            if f.startswith(f"{model}_") and f.endswith(".buf") and f not in wanted]
+    print(f"uploading {cycle}Z to Hugging Face ({repo})...", flush=True)
     api.upload_folder(folder_path=outdir, repo_id=repo, repo_type=kind,
                       allow_patterns=[f"{model}_*.buf", "status.json"],
                       delete_patterns=old or None,

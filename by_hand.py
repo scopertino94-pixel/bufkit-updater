@@ -13,8 +13,26 @@ import importlib
 import os
 import subprocess
 import sys
+import time
 
 from check import ROOT, load_settings, load_stations, published_cycle
+
+
+def banner(*lines):
+    print("\n" + "=" * 70, *("  " + s for s in lines), "=" * 70, sep="\n", flush=True)
+
+
+def confirm(model, dataset, station, cycle):
+    """Read a file back from Hugging Face to be sure the run is really up."""
+    for _ in range(6):
+        try:
+            have = published_cycle(model, dataset, station)
+        except Exception:                          # no answer, try again
+            have = None
+        if have and have >= cycle:
+            return True
+        time.sleep(5)
+    return False
 
 
 def main():
@@ -31,10 +49,13 @@ def main():
     if found is None:
         sys.exit("No complete run is available yet. Try again later.")
     cycle = f"{found[0]}{found[1]:02d}"
-    have = published_cycle(a.model, cfg["dataset"], next(iter(load_stations(cfg))))
+    name, station = a.model.upper(), next(iter(load_stations(cfg)))
+    link = f"https://huggingface.co/datasets/{cfg['dataset']}"
+    have = published_cycle(a.model, cfg["dataset"], station)
     if have and cycle <= have and not a.force:
-        print(f"The newest run ({cycle}Z) is already online, so there is nothing to build.\n"
-              f"Run \"WW Bufkit {a.model.upper()}.pl\" to download it.")
+        banner(f"ALREADY PUBLISHED: {name} {have}Z is on Hugging Face.",
+               "That is the newest run, so there was nothing to build.",
+               f"Run \"WW Bufkit {name}.pl\" to download it.", link)
         return
 
     cmd = [sys.executable, "-u", os.path.join(ROOT, "update.py"), a.model, cycle,
@@ -43,7 +64,19 @@ def main():
         cmd += ["--copy-to", a.bufkit]
     if not a.no_publish:
         cmd.append("--publish")
-    sys.exit(subprocess.call(cmd))
+    code = subprocess.call(cmd)
+    if code:
+        banner(f"NOT PUBLISHED: {name} {cycle}Z failed. See the messages above.",
+               f"Hugging Face still has {have or 'no'}{'Z' if have else ' run'}.")
+    elif a.no_publish:
+        banner(f"NOT PUBLISHED: {name} {cycle}Z was built for this PC only.")
+    elif confirm(a.model, cfg["dataset"], station, cycle):
+        banner(f"PUBLISHED: {name} {cycle}Z is live on Hugging Face.", link)
+    else:
+        banner(f"CHECK THIS: {name} {cycle}Z was uploaded, but Hugging Face isn't",
+               "showing it yet. Look at the page in a few minutes.", link)
+        code = 1
+    sys.exit(code)
 
 
 if __name__ == "__main__":
