@@ -33,6 +33,7 @@ On a PC:
     python by_hand.py rgem --bufkit "C:\Program Files (x86)\BUFKIT\Data"
 
 Builds the newest run if it isn't online yet, copies it into BUFKIT and publishes it.
+If it is already online, those files are downloaded into BUFKIT instead.
 Same for `wnam`. Leave off `--bufkit` to skip the copy, add `--no-publish` to keep it
 on the PC. Files also land in `out/rgem`.
 

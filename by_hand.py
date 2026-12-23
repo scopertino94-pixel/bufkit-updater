@@ -3,16 +3,19 @@
     python by_hand.py rgem --bufkit "C:\\Program Files (x86)\\BUFKIT\\Data"
 
 Builds the newest run if it isn't online yet, copies the files into BUFKIT and
-publishes them. Same code and settings.toml as the scheduled runs, except it also
+publishes them. If it is already online, those files are downloaded into BUFKIT
+instead of being built again. Same code and settings.toml as the scheduled runs, except it also
 works while a model is paused.
 """
 from __future__ import annotations
 
 import argparse
+import filecmp
 import importlib
 import os
 import subprocess
 import sys
+import tempfile
 import time
 
 from check import ROOT, load_settings, load_stations, published_cycle
@@ -35,6 +38,20 @@ def confirm(model, dataset, station, cycle):
     return False
 
 
+def fill_bufkit(model, dataset, folder):
+    """Download the published files into BUFKIT. Returns (files in place, files online)."""
+    from huggingface_hub import snapshot_download
+    from update import copy_to
+    print("Already online, downloading those files into BUFKIT...", flush=True)
+    with tempfile.TemporaryDirectory() as tmp:
+        snapshot_download(dataset, repo_type="dataset", local_dir=tmp,
+                          allow_patterns=f"{model}_*.buf")
+        names = [f for f in os.listdir(tmp) if f.endswith(".buf")]
+        copy_to(folder, tmp)
+        good, _, _ = filecmp.cmpfiles(tmp, folder, names, shallow=False)
+        return len(good), len(names)
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("model")
@@ -53,10 +70,20 @@ def main():
     link = f"https://huggingface.co/datasets/{cfg['dataset']}"
     have = published_cycle(a.model, cfg["dataset"], station)
     if have and cycle <= have and not a.force:
-        banner(f"ALREADY PUBLISHED: {name} {have}Z is on Hugging Face.",
-               "That is the newest run, so there was nothing to build.",
-               f"Run \"WW Bufkit {name}.pl\" to download it.", link)
-        return
+        lines = [f"ALREADY PUBLISHED: {name} {have}Z is on Hugging Face.",
+                 "That is the newest run, so there was nothing to build."]
+        good = total = 0
+        if a.bufkit:
+            try:
+                good, total = fill_bufkit(a.model, cfg["dataset"], a.bufkit)
+            except Exception as e:
+                print(f"download failed: {e}", flush=True)
+            lines.append(f"BUFKIT FOLDER: {good} of {total} files are in place."
+                         if total else "BUFKIT FOLDER: NOT UPDATED, the download failed.")
+        if not a.bufkit or not total or good < total:
+            lines.append(f"Run \"WW Bufkit {name}.pl\" to download it.")
+        banner(*lines, link)
+        sys.exit(1 if a.bufkit and (not total or good < total) else 0)
 
     cmd = [sys.executable, "-u", os.path.join(ROOT, "update.py"), a.model, cycle,
            "--workers", str(a.workers)]
